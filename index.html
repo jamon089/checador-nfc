@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Checador NFC Pro - Control de Asistencia</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <!-- SheetJS (XLSX) para exportación a Excel -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Tone.js para efectos de sonido sintéticos (sin URLs externas) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'radar': 'radar 2s infinite ease-out',
+                        'shake': 'shake 0.35s cubic-bezier(.36,.07,.19,.97) both',
+                    },
+                    keyframes: {
+                        radar: {
+                            '0%': { transform: 'scale(0.8)', opacity: '0.8' },
+                            '100%': { transform: 'scale(2.2)', opacity: '0' },
+                        },
+                        shake: {
+                            '10%, 90%': { transform: 'translate3d(-2px, 0, 0)' },
+                            '20%, 80%': { transform: 'translate3d(4px, 0, 0)' },
+                            '30%, 50%, 70%': { transform: 'translate3d(-6px, 0, 0)' },
+                            '40%, 60%': { transform: 'translate3d(6px, 0, 0)' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #f8fafc;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(226, 232, 240, 0.8);
+        }
+        /* Scrollbar personalizado */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- Barra Superior de Navegación -->
+    <header class="bg-slate-900 text-white shadow-lg sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Logo y Título -->
+                <div class="flex items-center space-x-3">
+                    <div class="bg-indigo-600 p-2 rounded-xl shadow-inner flex items-center justify-center">
+                        <i data-lucide="nfc" class="w-6 h-6 text-white"></i>
+                    </div>
+                    <div>
+                        <h1 class="text-lg sm:text-xl font-bold tracking-tight flex items-center gap-2">
+                            Checador NFC
+                            <span id="dbStatusBadge" class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">
+                                Modo Local / Demo
+                            </span>
+                            <span id="kioskHeaderBadge" class="hidden text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 font-semibold items-center gap-1">
+                                <i data-lucide="lock" class="w-3 h-3"></i> Modo Kiosco Bloqueado (PIN)
+                            </span>
+                        </h1>
+                        <p class="text-xs text-slate-400 hidden sm:block">Terminal Inteligente de Control de Asistencia</p>
+                    </div>
+                </div>
+
+                <!-- Navegación Desktop y Botón Config -->
+                <div class="flex items-center space-x-2 sm:space-x-4">
+                    <nav class="hidden md:flex space-x-1 bg-slate-800/80 p-1 rounded-xl">
+                        <button onclick="switchTab('kiosco')" id="nav-kiosco" class="nav-btn active px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 bg-indigo-600 text-white shadow">
+                            <i data-lucide="scan-line" class="w-4 h-4"></i> Terminal Checador
+                        </button>
+                        <button onclick="switchTab('historial')" id="nav-historial" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-700/50 transition-all flex items-center gap-2">
+                            <i data-lucide="clipboard-list" class="w-4 h-4"></i> Bitácora y Reportes
+                        </button>
+                        <button onclick="switchTab('empleados')" id="nav-empleados" class="nav-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-700/50 transition-all flex items-center gap-2">
+                            <i data-lucide="users" class="w-4 h-4"></i> Trabajadores
+                        </button>
+                    </nav>
+
+                    <button onclick="openConfigModal()" class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors relative" title="Configurar Base de Datos en la Nube">
+                        <i data-lucide="database" class="w-5 h-5"></i>
+                        <span id="configDot" class="absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-400"></span>
+                    </button>
+
+                    <!-- Bloqueo de Modo Kiosco -->
+                    <button onclick="requestKioskToggle()" id="btnKioskLock" class="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors" title="Activar o desbloquear Modo Kiosco (PIN)">
+                        <i data-lucide="unlock" id="kioskLockIcon" class="w-5 h-5"></i>
+                    </button>
+
+                    <!-- Perfil de Usuario Autenticado -->
+                    <div id="userProfileBar" class="hidden sm:flex items-center gap-2.5 pl-3 border-l border-slate-700">
+                        <div id="headerUserAvatar" class="w-8 h-8 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center overflow-hidden border border-indigo-400">
+                            U
+                        </div>
+                        <div class="hidden lg:block text-left leading-tight">
+                            <p id="headerUserName" class="text-xs font-semibold text-white truncate max-w-[130px]">Administrador</p>
+                            <span id="headerAuthProvider" class="text-[10px] text-indigo-300 font-medium">Modo Local</span>
+                        </div>
+                        <button onclick="handleLogout()" class="p-2 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-800 transition-colors" title="Cerrar sesión">
+                            <i data-lucide="log-out" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Navegación Móvil Inferior / Secundaria -->
+        <div class="md:hidden border-t border-slate-800 bg-slate-900/95 px-2 py-2 flex justify-around">
+            <button onclick="switchTab('kiosco')" id="mob-kiosco" class="mob-btn flex-1 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 text-indigo-400 bg-slate-800">
+                <i data-lucide="scan-line" class="w-5 h-5"></i> Terminal
+            </button>
+            <button onclick="switchTab('historial')" id="mob-historial" class="mob-btn flex-1 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 text-slate-400">
+                <i data-lucide="clipboard-list" class="w-5 h-5"></i> Bitácora
+            </button>
+            <button onclick="switchTab('empleados')" id="mob-empleados" class="mob-btn flex-1 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 text-slate-400">
+                <i data-lucide="users" class="w-5 h-5"></i> Trabajadores
+            </button>
+            <button onclick="handleLogout()" class="flex-1 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 text-rose-400">
+                <i data-lucide="log-out" class="w-5 h-5"></i> Salir
+            </button>
+        </div>
+    </header>
+
+    <!-- Contenedor Principal -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+        <!-- ========================================== -->
+        <!-- VISTA 1: TERMINAL CHECADOR (KIOSCO NFC)     -->
+        <!-- ========================================== -->
+        <section id="view-kiosco" class="tab-view space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                
+                <!-- Panel Izquierdo: Reloj y Escáner NFC -->
+                <div class="lg:col-span-7 glass-panel rounded-3xl shadow-xl p-6 sm:p-8 flex flex-col items-center text-center relative overflow-hidden">
+                    <!-- Decoración de fondo -->
+                    <div class="absolute -top-24 -right-24 w-64 h-64 bg-indigo-50 rounded-full blur-3xl opacity-70 pointer-events-none"></div>
+                    <div class="absolute -bottom-24 -left-24 w-64 h-64 bg-emerald-50 rounded-full blur-3xl opacity-70 pointer-events-none"></div>
+
+                    <!-- Fecha y Reloj Digital en Tiempo Real -->
+                    <div class="w-full mb-6 z-10">
+                        <p id="liveDate" class="text-sm sm:text-base font-medium text-slate-500 uppercase tracking-widest mb-1">Cargando fecha...</p>
+                        <div class="inline-flex items-baseline justify-center bg-slate-900 text-white px-6 py-3 rounded-2xl shadow-inner border border-slate-800">
+                            <span id="liveTime" class="font-mono text-4xl sm:text-6xl font-bold tracking-tight text-indigo-400">00:00:00</span>
+                            <span id="liveAmPm" class="font-mono text-lg sm:text-xl font-semibold text-slate-400 ml-2">AM</span>
+                        </div>
+                    </div>
+
+                    <!-- Área Interactiva del Lector NFC -->
+                    <div class="my-4 relative flex items-center justify-center w-48 h-48 sm:w-56 sm:h-56 z-10">
+                        <!-- Ondas de radar animadas -->
+                        <div id="nfcRadar1" class="hidden absolute inset-0 rounded-full border-2 border-indigo-500 animate-radar"></div>
+                        <div id="nfcRadar2" class="hidden absolute inset-4 rounded-full border-2 border-indigo-400 animate-radar" style="animation-delay: 0.6s;"></div>
+                        
+                        <button id="btnActivateNfc" onclick="startNfcScanner()" class="relative w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-gradient-to-tr from-indigo-600 to-blue-500 hover:from-indigo-500 hover:to-blue-400 text-white shadow-2xl shadow-indigo-500/30 flex flex-col items-center justify-center transition-all transform active:scale-95 group cursor-pointer border-4 border-white">
+                            <i data-lucide="wifi" class="w-12 h-12 sm:w-14 sm:h-14 mb-2 rotate-90 group-hover:scale-110 transition-transform"></i>
+                            <span id="nfcBtnText" class="text-xs sm:text-sm font-bold uppercase tracking-wider px-2">Activar NFC</span>
+                        </button>
+                    </div>
+
+                    <!-- Estado del Lector NFC -->
+                    <div id="nfcStatusBox" class="w-full max-w-md mt-2 p-3.5 rounded-2xl bg-slate-100 border border-slate-200 text-slate-700 text-sm flex items-center justify-center gap-2.5 z-10 transition-colors">
+                        <span id="nfcStatusIcon" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                        <span id="nfcStatusText" class="font-medium">Presiona "Activar NFC" o usa el simulador inferior</span>
+                    </div>
+
+                    <!-- Simulador / Entrada Manual (Respaldo para Escritorio y iOS) -->
+                    <div class="w-full mt-8 pt-6 border-t border-slate-200/80 z-10">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                                <i data-lucide="cpu" class="w-4 h-4 text-indigo-500"></i> Simulador NFC / Registro Manual
+                            </span>
+                            <span class="text-[11px] text-slate-400">Ideal para PC o pruebas sin tarjeta</span>
+                        </div>
+
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <select id="simWorkerSelect" class="flex-1 bg-white border border-slate-300 text-slate-700 text-sm rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 p-3 outline-none">
+                                <option value="">-- Seleccionar tarjeta de prueba --</option>
+                            </select>
+                            <button onclick="simulateSelectedCard()" class="bg-slate-800 hover:bg-slate-700 text-white font-semibold py-3 px-5 rounded-xl text-sm transition-all flex items-center justify-center gap-2 shadow-sm active:scale-95">
+                                <i data-lucide="zap" class="w-4 h-4 text-amber-400"></i> Simular Escaneo
+                            </button>
+                        </div>
+
+                        <!-- Entrada directa por UID o N° Empleado -->
+                        <form onsubmit="handleManualSubmit(event)" class="mt-3 flex gap-2">
+                            <input type="text" id="manualCodeInput" placeholder="O escribe UID NFC / N° Empleado y presiona Enter..." class="flex-1 bg-slate-50 border border-slate-300 text-slate-800 text-sm rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 p-3 outline-none">
+                            <button type="submit" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold py-3 px-4 rounded-xl text-sm transition-colors">
+                                Checar
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Panel Derecho: Últimos Movimientos del Día y Resumen Rápido -->
+                <div class="lg:col-span-5 space-y-6">
+                    <!-- Tarjetas de Estadísticas Rápidas -->
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="glass-panel p-4 rounded-2xl shadow-sm text-center">
+                            <p class="text-xs font-medium text-slate-500">Plantilla</p>
+                            <p id="statTotalWorkers" class="text-2xl font-bold text-slate-800 mt-1">0</p>
+                        </div>
+                        <div class="glass-panel p-4 rounded-2xl shadow-sm text-center border-b-4 border-emerald-500">
+                            <p class="text-xs font-medium text-slate-500">En Turno Hoy</p>
+                            <p id="statActiveToday" class="text-2xl font-bold text-emerald-600 mt-1">0</p>
+                        </div>
+                        <div class="glass-panel p-4 rounded-2xl shadow-sm text-center border-b-4 border-indigo-500">
+                            <p class="text-xs font-medium text-slate-500">Checadas Hoy</p>
+                            <p id="statLogsToday" class="text-2xl font-bold text-indigo-600 mt-1">0</p>
+                        </div>
+                    </div>
+
+                    <!-- Feed en Tiempo Real de Checadas de Hoy -->
+                    <div class="glass-panel rounded-3xl shadow-lg p-5 sm:p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                                Actividad Reciente (Hoy)
+                            </h2>
+                            <button onclick="switchTab('historial')" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">
+                                Ver todo →
+                            </button>
+                        </div>
+
+                        <div id="recentLogsList" class="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                            <!-- Se llena dinámicamente -->
+                            <div class="text-center py-8 text-slate-400 text-sm">
+                                Aún no hay registros el día de hoy.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- VISTA 2: BITÁCORA Y EXPORTACIÓN A EXCEL    -->
+        <!-- ========================================== -->
+        <section id="view-historial" class="tab-view hidden space-y-6">
+            <div class="glass-panel rounded-3xl shadow-lg p-6">
+                <!-- Cabecera y Botón Excel -->
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-200">
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-800">Bitácora de Asistencia y Horas Trabajadas</h2>
+                        <p class="text-sm text-slate-500">Filtra los registros por fecha, empleado o tipo de movimiento y exporta a Excel.</p>
+                    </div>
+                    <button onclick="exportToExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 px-5 rounded-xl shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-2 active:scale-95">
+                        <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+                        Exportar a Excel (.xlsx)
+                    </button>
+                </div>
+
+                <!-- Barra de Filtros -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 my-6">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Fecha</label>
+                        <input type="date" id="filterDate" onchange="renderHistoryTable()" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Trabajador</label>
+                        <select id="filterWorker" onchange="renderHistoryTable()" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="ALL">Todos los trabajadores</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase mb-1">Movimiento</label>
+                        <select id="filterType" onchange="renderHistoryTable()" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-sm text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="ALL">Entradas y Salidas</option>
+                            <option value="ENTRADA">Solo Entradas</option>
+                            <option value="SALIDA">Solo Salidas</option>
+                        </select>
+                    </div>
+                    <div class="flex items-end">
+                        <button onclick="resetFilters()" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2.5 px-4 rounded-xl text-sm transition-colors flex items-center justify-center gap-2">
+                            <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Limpiar Filtros
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tabla Responsiva -->
+                <div class="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
+                                <th class="py-3.5 px-4 font-bold">Fecha</th>
+                                <th class="py-3.5 px-4 font-bold">Hora</th>
+                                <th class="py-3.5 px-4 font-bold">N° Emp.</th>
+                                <th class="py-3.5 px-4 font-bold">Trabajador</th>
+                                <th class="py-3.5 px-4 font-bold">Puesto</th>
+                                <th class="py-3.5 px-4 font-bold">UID NFC</th>
+                                <th class="py-3.5 px-4 font-bold">Tipo</th>
+                                <th class="py-3.5 px-4 font-bold">Tiempo Jornada</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyTableBody" class="divide-y divide-slate-200 text-sm bg-white">
+                            <!-- Se llena dinámicamente -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================== -->
+        <!-- VISTA 3: GESTIÓN DE TRABAJADORES (CRUD)    -->
+        <!-- ========================================== -->
+        <section id="view-empleados" class="tab-view hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                
+                <!-- Formulario de Registro / Edición -->
+                <div class="lg:col-span-4 glass-panel rounded-3xl shadow-lg p-6 h-fit">
+                    <h2 id="formWorkerTitle" class="text-lg font-bold text-slate-800 mb-1">Registrar Trabajador</h2>
+                    <p class="text-xs text-slate-500 mb-5">Asigna una tarjeta NFC a cada empleado para habilitar su acceso.</p>
+
+                    <form id="workerForm" onsubmit="saveWorker(event)" class="space-y-4">
+                        <input type="hidden" id="workerId">
+                        
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Nombre Completo *</label>
+                            <input type="text" id="workerName" required placeholder="Ej. Carlos Mendoza Pérez" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">N° Empleado *</label>
+                                <input type="text" id="workerNum" required placeholder="Ej. EMP-004" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-slate-700 mb-1">Departamento / Puesto *</label>
+                                <input type="text" id="workerRole" required placeholder="Ej. Operaciones" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">UID Tarjeta NFC *</label>
+                            <div class="flex gap-2">
+                                <input type="text" id="workerNfc" required placeholder="Ej. 04:A2:8B:1C" class="flex-1 bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm font-mono uppercase outline-none focus:ring-2 focus:ring-indigo-500">
+                                <button type="button" onclick="scanNfcForRegistration()" id="btnScanForReg" class="bg-indigo-100 hover:bg-indigo-200 text-indigo-700 px-3.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0" title="Escanear tarjeta física para capturar su ID">
+                                    <i data-lucide="nfc" class="w-4 h-4"></i> Leer
+                                </button>
+                            </div>
+                            <p id="regNfcHint" class="text-[11px] text-slate-400 mt-1">Puedes escribirlo manualmente, generar uno aleatorio o acercar una tarjeta NFC.</p>
+                        </div>
+
+                        <div class="pt-2 flex gap-2">
+                            <button type="submit" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-4 rounded-xl text-sm shadow-md transition-all">
+                                Guardar Trabajador
+                            </button>
+                            <button type="button" id="btnCancelEdit" onclick="resetWorkerForm()" class="hidden bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold py-3 px-4 rounded-xl text-sm transition-all">
+                                Cancelar
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Lista de Trabajadores Registrados -->
+                <div class="lg:col-span-8 glass-panel rounded-3xl shadow-lg p-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-800">Directorio de Personal</h2>
+                            <p class="text-xs text-slate-500">Trabajadores activos con credencial NFC vinculada.</p>
+                        </div>
+                        <input type="text" id="searchWorkerInput" onkeyup="renderWorkersList()" placeholder="Buscar por nombre, puesto o NFC..." class="bg-slate-50 border border-slate-300 rounded-xl px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500 w-full sm:w-64">
+                    </div>
+
+                    <div id="workersGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <!-- Tarjetas de empleados dinámicas -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ========================================================== -->
+    <!-- MODAL DE CONFIRMACIÓN DE CHECADA (FEEDBACK VISUAL INMEDIATO) -->
+    <!-- ========================================================== -->
+    <div id="checkinModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 transition-opacity">
+        <div id="checkinModalCard" class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl transform transition-all scale-95 border-t-8 border-emerald-500">
+            <div id="modalBadge" class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800 mb-4">
+                <i data-lucide="log-in" class="w-4 h-4"></i> ENTRADA REGISTRADA
+            </div>
+
+            <!-- Avatar Iniciales -->
+            <div id="modalAvatar" class="w-24 h-24 rounded-full bg-indigo-600 text-white text-3xl font-bold flex items-center justify-center mx-auto mb-4 shadow-lg">
+                CM
+            </div>
+
+            <h3 id="modalWorkerName" class="text-2xl font-bold text-slate-900">Nombre del Trabajador</h3>
+            <p id="modalWorkerRole" class="text-sm font-medium text-slate-500 mt-1">Puesto • N° Empleado</p>
+
+            <div class="mt-6 bg-slate-50 rounded-2xl p-4 border border-slate-200/80 grid grid-cols-2 gap-4">
+                <div>
+                    <p class="text-xs text-slate-400 uppercase font-semibold">Hora Exacta</p>
+                    <p id="modalTime" class="text-xl font-mono font-bold text-slate-800 mt-0.5">08:00:12</p>
+                </div>
+                <div>
+                    <p class="text-xs text-slate-400 uppercase font-semibold">Tarjeta NFC</p>
+                    <p id="modalNfcId" class="text-sm font-mono font-semibold text-indigo-600 mt-1.5">04:A2:8B:1C</p>
+                </div>
+            </div>
+
+            <p id="modalExtraInfo" class="text-xs text-slate-500 mt-4"></p>
+
+            <button onclick="closeCheckinModal()" class="mt-6 w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-3 rounded-xl text-sm transition-colors">
+                Aceptar (Cerrar)
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODAL DE CONFIGURACIÓN DE FIREBASE (CLOUD FIRESTORE)       -->
+    <!-- ========================================================== -->
+    <div id="configModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl my-auto">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 bg-amber-100 text-amber-600 rounded-xl">
+                        <i data-lucide="flame" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900">Conexión a Firebase</h3>
+                        <p class="text-xs text-slate-500">Authentication + Cloud Firestore en tiempo real</p>
+                    </div>
+                </div>
+                <button onclick="closeConfigModal()" class="text-slate-400 hover:text-slate-600 p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs text-slate-600 space-y-2 mb-4">
+                <p class="font-semibold text-slate-800">Pasos rápidos en Firebase Console:</p>
+                <ol class="list-decimal list-inside space-y-1">
+                    <li>Habilita <strong>Authentication</strong> (Correo/Contraseña y Google).</li>
+                    <li>Crea tu base de datos en <strong>Firestore Database</strong>.</li>
+                    <li>Pega tu objeto <code>firebaseConfig</code> abajo y presiona <strong>Conectar a Firebase</strong>.</li>
+                </ol>
+            </div>
+
+            <!-- Visor de estado de servicios Firebase -->
+            <div class="grid grid-cols-2 gap-2 mb-4">
+                <div class="bg-slate-100 border border-slate-200 rounded-xl p-2.5 flex items-center justify-between text-xs">
+                    <span class="font-semibold text-slate-700 flex items-center gap-1.5">
+                        <i data-lucide="shield-check" class="w-3.5 h-3.5 text-indigo-600"></i> getAuth()
+                    </span>
+                    <span id="statusGetAuth" class="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">Pendiente</span>
+                </div>
+                <div class="bg-slate-100 border border-slate-200 rounded-xl p-2.5 flex items-center justify-between text-xs">
+                    <span class="font-semibold text-slate-700 flex items-center gap-1.5">
+                        <i data-lucide="database" class="w-3.5 h-3.5 text-indigo-600"></i> getFirestore()
+                    </span>
+                    <span id="statusGetFirestore" class="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600">Pendiente</span>
+                </div>
+            </div>
+
+            <div class="space-y-2">
+                <label class="block text-xs font-bold text-slate-700 uppercase">Configuración (firebaseConfig)</label>
+                <textarea id="firebaseConfigInput" rows="5" placeholder='{
+  "apiKey": "AIzaSy...",
+  "authDomain": "tu-proyecto.firebaseapp.com",
+  "projectId": "tu-proyecto",
+  "storageBucket": "tu-proyecto.appspot.com",
+  "messagingSenderId": "123456789",
+  "appId": "1:123456789:web:abcdef"
+}' class="w-full bg-slate-900 text-emerald-400 font-mono text-xs p-3.5 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+
+            <!-- Reglas de seguridad recomendadas para Firestore -->
+            <div class="mt-3 bg-slate-900/95 border border-slate-800 rounded-xl p-3">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Reglas Firestore Rules</span>
+                    <span class="text-[10px] font-mono text-indigo-400">Aislamiento por UID</span>
+                </div>
+                <pre class="text-[11px] font-mono text-slate-300 overflow-x-auto leading-relaxed">match /users/{userId}/{document=**} {
+  allow read, write: if request.auth != null && request.auth.uid == userId;
+}</pre>
+            </div>
+
+            <div class="mt-5 flex flex-col sm:flex-row gap-2 justify-between">
+                <button type="button" onclick="clearFirebaseConfig()" class="px-4 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors">
+                    Desconectar Nube
+                </button>
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeConfigModal()" class="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors">
+                        Cancelar
+                    </button>
+                    <button type="button" onclick="saveFirebaseConfig()" class="px-5 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition-colors">
+                        Conectar a Firebase
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODAL DE AUTENTICACIÓN (LOGIN / REGISTRO / GOOGLE)         -->
+    <!-- ========================================================== -->
+    <div id="authGateModal" class="fixed inset-0 z-40 hidden items-center justify-center bg-slate-900/80 backdrop-blur-md p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl my-auto border border-slate-100">
+            <div class="text-center mb-5">
+                <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center mx-auto mb-3 shadow-lg shadow-indigo-500/30">
+                    <i data-lucide="nfc" class="w-6 h-6"></i>
+                </div>
+                <h2 class="text-xl font-bold text-slate-900">Checador NFC Pro</h2>
+                <p class="text-xs text-slate-500 mt-1">Inicia sesión para sincronizar tus trabajadores y registros</p>
+            </div>
+
+            <!-- Selector de Pestañas Login / Registro -->
+            <div class="grid grid-cols-2 bg-slate-100 p-1 rounded-xl mb-5">
+                <button type="button" id="tabAuthLogin" onclick="setAuthMode('login')" class="py-2 text-xs font-bold rounded-lg bg-white text-slate-900 shadow-sm transition-all">
+                    Iniciar Sesión
+                </button>
+                <button type="button" id="tabAuthRegister" onclick="setAuthMode('register')" class="py-2 text-xs font-bold rounded-lg text-slate-500 hover:text-slate-800 transition-all">
+                    Crear Cuenta
+                </button>
+            </div>
+
+            <!-- Alerta de Estado de Firebase en Auth -->
+            <div id="authFbNotice" class="mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2">
+                <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 mt-0.5 text-amber-600"></i>
+                <div class="flex-1">
+                    <span>Firebase no configurado aún.</span>
+                    <button type="button" onclick="openConfigModal()" class="underline font-bold ml-1 hover:text-amber-950">Configurar Firebase</button>
+                </div>
+            </div>
+
+            <!-- Botón Google Auth -->
+            <button type="button" onclick="handleGoogleSignIn()" id="btnGoogleAuth" class="w-full py-3 px-4 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-sm rounded-xl border border-slate-300 shadow-sm transition-all flex items-center justify-center gap-3 active:scale-95">
+                <svg class="w-5 h-5" viewBox="0 0 24 24">
+                    <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+                    <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+                    <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+                </svg>
+                Continuar con Google
+            </button>
+
+            <div class="relative my-5">
+                <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200"></div></div>
+                <div class="relative flex justify-center text-xs"><span class="px-3 bg-white text-slate-400">o con correo electrónico</span></div>
+            </div>
+
+            <!-- Formulario Correo y Contraseña -->
+            <form id="emailAuthForm" onsubmit="handleEmailAuthSubmit(event)" class="space-y-3.5">
+                <div id="authNameGroup" class="hidden">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nombre / Empresa Administradora</label>
+                    <input type="text" id="authDisplayName" placeholder="Ej. Planta Norte / Ing. Vega" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Correo Electrónico</label>
+                    <input type="email" id="authEmail" required placeholder="admin@empresa.com" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block text-xs font-semibold text-slate-700">Contraseña</label>
+                        <button type="button" id="btnForgotPass" onclick="handlePasswordReset()" class="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800">
+                            ¿Olvidaste tu contraseña?
+                        </button>
+                    </div>
+                    <input type="password" id="authPassword" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+                <div id="authConfirmPassGroup" class="hidden">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Confirmar Contraseña</label>
+                    <input type="password" id="authConfirmPassword" minlength="6" placeholder="Repite tu contraseña" class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+                <p id="authErrorMsg" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 p-2.5 rounded-xl"></p>
+
+                <button type="submit" id="btnSubmitEmailAuth" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-xl text-sm shadow-md shadow-indigo-500/20 transition-all active:scale-95">
+                    Iniciar Sesión
+                </button>
+            </form>
+
+            <!-- Modo Local / Demo -->
+            <div class="mt-5 pt-4 border-t border-slate-100 flex flex-col gap-2">
+                <button type="button" onclick="enterLocalDemoMode()" class="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition-colors flex items-center justify-center gap-2">
+                    <i data-lucide="laptop" class="w-4 h-4 text-slate-500"></i>
+                    Entrar en Modo Local / Demo (Sin nube)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODAL DE PIN PARA MODO KIOSCO (4 DÍGITOS: 1988)            -->
+    <!-- ========================================================== -->
+    <div id="kioskPinModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/80 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-3xl max-w-xs w-full p-6 shadow-2xl text-center border border-slate-100">
+            <div class="flex items-center justify-between mb-3">
+                <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 px-2.5 py-1 rounded-lg">
+                    Seguridad Kiosco
+                </span>
+                <button type="button" onclick="closeKioskPinModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto mb-3 shadow-md">
+                <i data-lucide="key-round" class="w-6 h-6 text-indigo-400"></i>
+            </div>
+
+            <h3 id="kioskPinTitle" class="text-lg font-bold text-slate-900">Ingresa PIN de 4 dígitos</h3>
+            <p id="kioskPinSubtitle" class="text-xs text-slate-500 mt-1">Autoriza el bloqueo o desbloqueo del terminal</p>
+
+            <!-- 4 Indicadores Visuales de Dígitos -->
+            <div id="kioskPinDots" class="flex items-center justify-center gap-3.5 my-5">
+                <div class="pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-slate-100 transition-all"></div>
+                <div class="pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-slate-100 transition-all"></div>
+                <div class="pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-slate-100 transition-all"></div>
+                <div class="pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-slate-100 transition-all"></div>
+            </div>
+
+            <!-- Mensaje de Error -->
+            <p id="kioskPinError" class="hidden text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 py-1.5 px-3 rounded-xl mb-4">
+                PIN incorrecto
+            </p>
+
+            <!-- Teclado Numérico Táctil -->
+            <div class="grid grid-cols-3 gap-2.5 select-none">
+                <button type="button" onclick="appendKioskPinDigit('1')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">1</button>
+                <button type="button" onclick="appendKioskPinDigit('2')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">2</button>
+                <button type="button" onclick="appendKioskPinDigit('3')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">3</button>
+                <button type="button" onclick="appendKioskPinDigit('4')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">4</button>
+                <button type="button" onclick="appendKioskPinDigit('5')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">5</button>
+                <button type="button" onclick="appendKioskPinDigit('6')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">6</button>
+                <button type="button" onclick="appendKioskPinDigit('7')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">7</button>
+                <button type="button" onclick="appendKioskPinDigit('8')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">8</button>
+                <button type="button" onclick="appendKioskPinDigit('9')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">9</button>
+                <button type="button" onclick="clearKioskPin()" class="h-12 rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-xs font-bold text-rose-600 transition-all">Limpiar</button>
+                <button type="button" onclick="appendKioskPinDigit('0')" class="h-12 rounded-2xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-lg font-bold text-slate-800 transition-all">0</button>
+                <button type="button" onclick="backspaceKioskPin()" class="h-12 rounded-2xl bg-slate-200 hover:bg-slate-300 active:scale-95 text-slate-700 flex items-center justify-center transition-all" title="Borrar último dígito">
+                    <i data-lucide="delete" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Contenedor de Notificaciones Toast -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- ========================================================== -->
+    <!-- LÓGICA DE APLICACIÓN Y FIREBASE SDK v10.12.2 (MODULAR)     -->
+    <!-- ========================================================== -->
+    <script type="module">
+        import { initializeApp, getApps, getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, addDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import {
+            getAuth,
+            signInWithEmailAndPassword,
+            createUserWithEmailAndPassword,
+            updateProfile,
+            sendPasswordResetEmail,
+            GoogleAuthProvider,
+            signInWithPopup,
+            signOut,
+            onAuthStateChanged
+        } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+        // ==========================================
+        // CONFIGURACIÓN DIRECTA DE FIREBASE (OPCIONAL)
+        // Pega aquí tus credenciales para conectar automáticamente sin usar el modal
+        // ==========================================
+        const EMBEDDED_FIREBASE_CONFIG = {
+            apiKey: "",
+            authDomain: "",
+            projectId: "",
+            storageBucket: "",
+            messagingSenderId: "",
+            appId: ""
+        };
+
+        // ==========================================
+        // ESTADO GLOBAL DE LA APLICACIÓN
+        // ==========================================
+        let useFirebase = false;
+        let firebaseInitialized = false;
+        let firebaseApp = null;
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let authMode = 'login'; // 'login' | 'register'
+        let isKioskLocked = false;
+        const KIOSK_PIN_CODE = '1988';
+        let currentPinBuffer = '';
+        let pendingPostUnlockAction = null;
+        let unsubWorkers = null;
+        let unsubLogs = null;
+
+        let workers = [];
+        let logs = [];
+        let nfcReader = null;
+        let isScanningForRegistration = false;
+        let modalTimeout = null;
+
+        // Datos iniciales de demostración (si no hay nada guardado aún)
+        const DEFAULT_WORKERS = [
+            { id: 'w1', numEmpleado: 'EMP-001', nombre: 'Ana Sofía Ramírez', puesto: 'Gerente de Operaciones', nfcUid: '04:8A:2B:9C' },
+            { id: 'w2', numEmpleado: 'EMP-002', nombre: 'Luis Fernando Torres', puesto: 'Ingeniero de Producción', nfcUid: '04:5F:11:E2' },
+            { id: 'w3', numEmpleado: 'EMP-003', nombre: 'María Elena Gómez', puesto: 'Recursos Humanos', nfcUid: '04:9D:77:3A' }
+        ];
+
+        // ==========================================
+        // INICIALIZACIÓN AL CARGAR LA PÁGINA
+        // ==========================================
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            startLiveClock();
+            
+            // Establecer filtro de fecha de hoy por defecto
+            document.getElementById('filterDate').value = getTodayDateString();
+
+            // Prioridad 1: Configuración embebida en el código | Prioridad 2: Configuración guardada en localStorage
+            const savedConfig = localStorage.getItem('nfc_checador_fb_config');
+            if (EMBEDDED_FIREBASE_CONFIG.apiKey && EMBEDDED_FIREBASE_CONFIG.projectId) {
+                const prettyConfig = JSON.stringify(EMBEDDED_FIREBASE_CONFIG, null, 2);
+                document.getElementById('firebaseConfigInput').value = prettyConfig;
+                initFirebaseConnection(EMBEDDED_FIREBASE_CONFIG);
+            } else if (savedConfig) {
+                document.getElementById('firebaseConfigInput').value = savedConfig;
+                initFirebaseConnection(JSON.parse(savedConfig));
+            } else {
+                updateAuthFirebaseNotice(false);
+                updateServiceStatusBadges(false, false);
+                showAuthModal();
+            }
+        });
+
+        // ==========================================
+        // GESTIÓN DE AUTENTICACIÓN Y DATOS (FIREBASE / LOCAL)
+        // ==========================================
+        function detachFirestoreListeners() {
+            if (unsubWorkers) { unsubWorkers(); unsubWorkers = null; }
+            if (unsubLogs) { unsubLogs(); unsubLogs = null; }
+        }
+
+        function updateServiceStatusBadges(authReady, dbReady) {
+            const authBadge = document.getElementById('statusGetAuth');
+            const dbBadge = document.getElementById('statusGetFirestore');
+            if (authBadge) {
+                authBadge.textContent = authReady ? "Activo" : "Pendiente";
+                authBadge.className = authReady
+                    ? "font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700"
+                    : "font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600";
+            }
+            if (dbBadge) {
+                dbBadge.textContent = dbReady ? "Activo" : "Pendiente";
+                dbBadge.className = dbReady
+                    ? "font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700"
+                    : "font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-600";
+            }
+        }
+
+        function updateAuthFirebaseNotice(isReady) {
+            const notice = document.getElementById('authFbNotice');
+            if (isReady) {
+                notice.className = "mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between";
+                notice.innerHTML = `
+                    <span class="flex items-center gap-1.5 font-medium"><i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600"></i> Firebase listo para autenticar</span>
+                    <button type="button" onclick="openConfigModal()" class="underline font-bold hover:text-emerald-950">Config</button>
+                `;
+            } else {
+                notice.className = "mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-2";
+                notice.innerHTML = `
+                    <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 mt-0.5 text-amber-600"></i>
+                    <div class="flex-1">
+                        <span>Firebase no configurado aún.</span>
+                        <button type="button" onclick="openConfigModal()" class="underline font-bold ml-1 hover:text-amber-950">Configurar Firebase</button>
+                    </div>
+                `;
+            }
+            lucide.createIcons();
+        }
+
+        function showAuthModal() {
+            const modal = document.getElementById('authGateModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function hideAuthModal() {
+            const modal = document.getElementById('authGateModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        window.setAuthMode = function(mode) {
+            authMode = mode;
+            const tabLogin = document.getElementById('tabAuthLogin');
+            const tabReg = document.getElementById('tabAuthRegister');
+            const nameGroup = document.getElementById('authNameGroup');
+            const confirmGroup = document.getElementById('authConfirmPassGroup');
+            const btnSubmit = document.getElementById('btnSubmitEmailAuth');
+            const forgotBtn = document.getElementById('btnForgotPass');
+            const errBox = document.getElementById('authErrorMsg');
+
+            errBox.classList.add('hidden');
+
+            if (mode === 'login') {
+                tabLogin.className = "py-2 text-xs font-bold rounded-lg bg-white text-slate-900 shadow-sm transition-all";
+                tabReg.className = "py-2 text-xs font-bold rounded-lg text-slate-500 hover:text-slate-800 transition-all";
+                nameGroup.classList.add('hidden');
+                confirmGroup.classList.add('hidden');
+                forgotBtn.classList.remove('hidden');
+                btnSubmit.textContent = "Iniciar Sesión";
+            } else {
+                tabReg.className = "py-2 text-xs font-bold rounded-lg bg-white text-slate-900 shadow-sm transition-all";
+                tabLogin.className = "py-2 text-xs font-bold rounded-lg text-slate-500 hover:text-slate-800 transition-all";
+                nameGroup.classList.remove('hidden');
+                confirmGroup.classList.remove('hidden');
+                forgotBtn.classList.add('hidden');
+                btnSubmit.textContent = "Registrar Cuenta Administradora";
+            }
+        };
+
+        function mapAuthErrorSpanish(code) {
+            const errors = {
+                'auth/invalid-email': 'El formato del correo electrónico no es válido.',
+                'auth/user-disabled': 'Esta cuenta de usuario ha sido deshabilitada.',
+                'auth/user-not-found': 'No existe ninguna cuenta registrada con este correo.',
+                'auth/wrong-password': 'La contraseña ingresada es incorrecta.',
+                'auth/invalid-credential': 'Correo o contraseña incorrectos. Verifica tus datos.',
+                'auth/email-already-in-use': 'Este correo electrónico ya está registrado. Intenta iniciar sesión.',
+                'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
+                'auth/popup-closed-by-user': 'Se cerró la ventana de inicio de sesión con Google.',
+                'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase Authentication (revisa Configuración -> Dominios autorizados).',
+                'auth/operation-not-allowed': 'Este método de acceso no está habilitado en tu consola de Firebase Auth.'
+            };
+            return errors[code] || `Error de autenticación (${code}).`;
+        }
+
+        function applyAuthenticatedUserSession(user) {
+            const isGoogle = user.providerData && user.providerData.some(p => p.providerId === 'google.com');
+            currentUser = {
+                uid: user.uid,
+                displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'Administrador'),
+                email: user.email,
+                photoURL: user.photoURL,
+                provider: isGoogle ? 'Google' : 'Correo'
+            };
+            updateUserProfileHeader(currentUser);
+            hideAuthModal();
+            subscribeUserCloudData(user.uid);
+        }
+
+        window.handleEmailAuthSubmit = function(e) {
+            e.preventDefault();
+            const errBox = document.getElementById('authErrorMsg');
+            errBox.classList.add('hidden');
+
+            if (!firebaseInitialized || !firebaseApp) {
+                errBox.textContent = "Primero configura tu proyecto de Firebase o usa el Modo Local / Demo.";
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            const email = document.getElementById('authEmail').value.trim();
+            const password = document.getElementById('authPassword').value;
+            const auth = getAuth(firebaseApp);
+
+            if (authMode === 'login') {
+                signInWithEmailAndPassword(auth, email, password)
+                    .then((userCredential) => {
+                        const user = userCredential.user;
+                        applyAuthenticatedUserSession(user);
+                        showToast("Sesión iniciada correctamente.", "success");
+                    })
+                    .catch((error) => {
+                        console.error(error.message);
+                        errBox.textContent = mapAuthErrorSpanish(error.code);
+                        errBox.classList.remove('hidden');
+                    });
+            } else {
+                const confirmPass = document.getElementById('authConfirmPassword').value;
+                const displayName = document.getElementById('authDisplayName').value.trim() || email.split('@')[0];
+
+                if (password !== confirmPass) {
+                    errBox.textContent = "Las contraseñas no coinciden.";
+                    errBox.classList.remove('hidden');
+                    return;
+                }
+
+                createUserWithEmailAndPassword(auth, email, password)
+                    .then(async (userCredential) => {
+                        const user = userCredential.user;
+                        await updateProfile(user, { displayName });
+                        applyAuthenticatedUserSession(user);
+                        showToast(`Cuenta creada. ¡Bienvenido, ${displayName}!`, "success");
+                    })
+                    .catch((error) => {
+                        console.error(error.message);
+                        errBox.textContent = mapAuthErrorSpanish(error.code);
+                        errBox.classList.remove('hidden');
+                    });
+            }
+        };
+
+        window.handleGoogleSignIn = async function() {
+            const errBox = document.getElementById('authErrorMsg');
+            errBox.classList.add('hidden');
+
+            if (!firebaseInitialized || !firebaseApp) {
+                errBox.textContent = "Configura tu proyecto de Firebase para usar Google Sign-In, o entra en Modo Local.";
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                const authInstance = getAuth(firebaseApp);
+                const provider = new GoogleAuthProvider();
+                const userCredential = await signInWithPopup(authInstance, provider);
+                applyAuthenticatedUserSession(userCredential.user);
+                showToast("Conectado con cuenta de Google.", "success");
+            } catch (err) {
+                console.error(err.message);
+                errBox.textContent = mapAuthErrorSpanish(err.code);
+                errBox.classList.remove('hidden');
+            }
+        };
+
+        window.handlePasswordReset = async function() {
+            const errBox = document.getElementById('authErrorMsg');
+            errBox.classList.add('hidden');
+
+            if (!firebaseInitialized || !firebaseApp) {
+                errBox.textContent = "Firebase no está configurado.";
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            const email = document.getElementById('authEmail').value.trim();
+            if (!email) {
+                errBox.textContent = "Escribe tu correo electrónico arriba para enviarte el enlace de recuperación.";
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                const authInstance = getAuth(firebaseApp);
+                await sendPasswordResetEmail(authInstance, email);
+                showToast("Correo de recuperación enviado. Revisa tu bandeja de entrada.", "success");
+            } catch (err) {
+                console.error(err.message);
+                errBox.textContent = mapAuthErrorSpanish(err.code);
+                errBox.classList.remove('hidden');
+            }
+        };
+
+        window.enterLocalDemoMode = function() {
+            detachFirestoreListeners();
+            useFirebase = false;
+            currentUser = {
+                uid: 'local-demo-admin',
+                displayName: 'Administrador Local',
+                email: 'demo@local.app',
+                photoURL: null,
+                provider: 'Local'
+            };
+            updateUserProfileHeader(currentUser);
+            hideAuthModal();
+            initLocalMode();
+            showToast("Sesión iniciada en Modo Local / Demo", "info");
+        };
+
+        window.handleLogout = async function() {
+            if (isKioskLocked) {
+                openKioskPinModal(() => window.handleLogout(), "Desbloquea el Modo Kiosco para cerrar sesión");
+                return;
+            }
+            detachFirestoreListeners();
+            if (isKioskLocked) {
+                isKioskLocked = false;
+                updateKioskLockUI();
+            }
+            if (firebaseInitialized && auth && auth.currentUser) {
+                await signOut(auth);
+            }
+            currentUser = null;
+            workers = [];
+            logs = [];
+            document.getElementById('userProfileBar').classList.add('hidden');
+            showAuthModal();
+            showToast("Sesión cerrada.", "info");
+        };
+
+        function updateUserProfileHeader(user) {
+            const bar = document.getElementById('userProfileBar');
+            const avatar = document.getElementById('headerUserAvatar');
+            const nameEl = document.getElementById('headerUserName');
+            const provEl = document.getElementById('headerAuthProvider');
+
+            bar.classList.remove('hidden');
+            bar.classList.add('flex');
+
+            const displayName = user.displayName || user.email || 'Administrador';
+            nameEl.textContent = displayName;
+            provEl.textContent = `${user.provider} • ${user.email || ''}`;
+
+            if (user.photoURL) {
+                avatar.innerHTML = `<img src="${user.photoURL}" alt="Avatar" class="w-full h-full object-cover">`;
+            } else {
+                const initials = displayName.substring(0, 2).toUpperCase();
+                avatar.textContent = initials;
+            }
+        }
+
+        function initLocalMode() {
+            useFirebase = false;
+            updateDbBadge(false);
+            
+            const localWorkers = localStorage.getItem('nfc_checador_workers');
+            const localLogs = localStorage.getItem('nfc_checador_logs');
+
+            if (localWorkers) {
+                workers = JSON.parse(localWorkers);
+            } else {
+                workers = [...DEFAULT_WORKERS];
+                localStorage.setItem('nfc_checador_workers', JSON.stringify(workers));
+            }
+
+            logs = localLogs ? JSON.parse(localLogs) : [];
+            refreshAllUI();
+        }
+
+        function subscribeUserCloudData(uid) {
+            detachFirestoreListeners();
+            useFirebase = true;
+            updateDbBadge(true);
+
+            // Colecciones aisladas por cuenta administradora: users/{uid}/employees y users/{uid}/attendance
+            const empColRef = collection(db, "users", uid, "employees");
+            const attColRef = collection(db, "users", uid, "attendance");
+
+            unsubWorkers = onSnapshot(empColRef, (snapshot) => {
+                workers = [];
+                snapshot.forEach((docSnap) => {
+                    workers.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                // Si la cuenta es nueva y no tiene trabajadores, sembrar ejemplos iniciales
+                const seedKey = `fb_seeded_${uid}`;
+                if (workers.length === 0 && !localStorage.getItem(seedKey)) {
+                    localStorage.setItem(seedKey, 'true');
+                    DEFAULT_WORKERS.forEach(w => setDoc(doc(db, "users", uid, "employees", w.id), w));
+                }
+                refreshAllUI();
+            }, (error) => {
+                console.error("Error Firestore empleados:", error);
+                showToast("Error de permisos en Firestore. Verifica tus reglas de seguridad.", "error");
+            });
+
+            unsubLogs = onSnapshot(attColRef, (snapshot) => {
+                logs = [];
+                snapshot.forEach((docSnap) => {
+                    logs.push({ id: docSnap.id, ...docSnap.data() });
+                });
+                logs.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                refreshAllUI();
+            }, (error) => {
+                console.error("Error Firestore asistencia:", error);
+            });
+        }
+
+        function initFirebaseConnection(configObj) {
+            try {
+                firebaseApp = getApps().length === 0 ? initializeApp(configObj) : getApp();
+                auth = getAuth(firebaseApp);
+                db = getFirestore(firebaseApp);
+                firebaseInitialized = true;
+                updateAuthFirebaseNotice(true);
+                updateServiceStatusBadges(Boolean(auth), Boolean(db));
+                showToast(`Conectado a proyecto Firebase: ${configObj.projectId}`, "success");
+
+                // Escuchar persistencia de sesión en tiempo real
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        applyAuthenticatedUserSession(user);
+                    } else {
+                        detachFirestoreListeners();
+                        currentUser = null;
+                        document.getElementById('userProfileBar').classList.add('hidden');
+                        showAuthModal();
+                    }
+                });
+
+            } catch (err) {
+                console.error(err);
+                firebaseInitialized = false;
+                updateAuthFirebaseNotice(false);
+                updateServiceStatusBadges(false, false);
+                showToast("Configuración de Firebase inválida.", "error");
+                showAuthModal();
+            }
+        }
+
+        function updateDbBadge(isCloud) {
+            const badge = document.getElementById('dbStatusBadge');
+            const dot = document.getElementById('configDot');
+            if (isCloud) {
+                badge.textContent = "Nube Conectada";
+                badge.className = "text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold";
+                dot.className = "absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-400";
+            } else {
+                badge.textContent = "Modo Local / Demo";
+                badge.className = "text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold";
+                dot.className = "absolute top-2 right-2 w-2 h-2 rounded-full bg-amber-400";
+            }
+        }
+
+        function syncLocalStorage() {
+            if (!useFirebase) {
+                localStorage.setItem('nfc_checador_workers', JSON.stringify(workers));
+                localStorage.setItem('nfc_checador_logs', JSON.stringify(logs));
+                refreshAllUI();
+            }
+        }
+
+        // ==========================================
+        // NAVEGACIÓN, MODO KIOSCO (PIN 1988) Y CONFIGURACIÓN
+        // ==========================================
+        window.requestKioskToggle = function() {
+            const subtitle = isKioskLocked
+                ? "Ingresa el PIN de 4 dígitos para desbloquear"
+                : "Ingresa el PIN de 4 dígitos para activar el bloqueo";
+            openKioskPinModal(null, subtitle);
+        };
+
+        function openKioskPinModal(postUnlockCallback = null, subtitleText = null) {
+            pendingPostUnlockAction = postUnlockCallback;
+            currentPinBuffer = '';
+            const modal = document.getElementById('kioskPinModal');
+            const errEl = document.getElementById('kioskPinError');
+            const titleEl = document.getElementById('kioskPinTitle');
+            const subEl = document.getElementById('kioskPinSubtitle');
+
+            errEl.classList.add('hidden');
+            titleEl.textContent = isKioskLocked ? "Desbloquear Modo Kiosco" : "Activar Modo Kiosco";
+            subEl.textContent = subtitleText || (isKioskLocked
+                ? "Ingresa el PIN de 4 dígitos para desbloquear"
+                : "Ingresa el PIN de 4 dígitos para activar el bloqueo");
+
+            updateKioskPinDots();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        window.closeKioskPinModal = function() {
+            const modal = document.getElementById('kioskPinModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            currentPinBuffer = '';
+            pendingPostUnlockAction = null;
+        };
+
+        function updateKioskPinDots() {
+            const dots = document.querySelectorAll('#kioskPinDots .pin-dot');
+            dots.forEach((dot, idx) => {
+                if (idx < currentPinBuffer.length) {
+                    dot.className = "pin-dot w-4 h-4 rounded-full border-2 border-indigo-600 bg-indigo-600 scale-110 transition-all";
+                } else {
+                    dot.className = "pin-dot w-4 h-4 rounded-full border-2 border-slate-300 bg-slate-100 transition-all";
+                }
+            });
+        }
+
+        window.appendKioskPinDigit = function(digit) {
+            if (currentPinBuffer.length >= 4) return;
+            document.getElementById('kioskPinError').classList.add('hidden');
+            currentPinBuffer += String(digit);
+            updateKioskPinDots();
+
+            if (currentPinBuffer.length === 4) {
+                setTimeout(validateKioskPin, 120);
+            }
+        };
+
+        window.backspaceKioskPin = function() {
+            if (currentPinBuffer.length === 0) return;
+            currentPinBuffer = currentPinBuffer.slice(0, -1);
+            document.getElementById('kioskPinError').classList.add('hidden');
+            updateKioskPinDots();
+        };
+
+        window.clearKioskPin = function() {
+            currentPinBuffer = '';
+            document.getElementById('kioskPinError').classList.add('hidden');
+            updateKioskPinDots();
+        };
+
+        function validateKioskPin() {
+            if (currentPinBuffer === KIOSK_PIN_CODE) {
+                const actionToRun = pendingPostUnlockAction;
+                isKioskLocked = !isKioskLocked;
+                updateKioskLockUI();
+                closeKioskPinModal();
+                playTone("success");
+
+                if (isKioskLocked) {
+                    switchTab('kiosco');
+                    showToast("Modo Kiosco activado y bloqueado con PIN.", "info");
+                } else {
+                    showToast("Modo Kiosco desbloqueado correctamente.", "success");
+                    if (typeof actionToRun === 'function') {
+                        actionToRun();
+                    }
+                }
+            } else {
+                playTone("error");
+                if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+                const errEl = document.getElementById('kioskPinError');
+                const dotsWrap = document.getElementById('kioskPinDots');
+                errEl.classList.remove('hidden');
+                dotsWrap.classList.remove('animate-shake');
+                void dotsWrap.offsetWidth; // Reiniciar animación CSS
+                dotsWrap.classList.add('animate-shake');
+                currentPinBuffer = '';
+                updateKioskPinDots();
+            }
+        }
+
+        // Soporte para teclado físico en el modal de PIN
+        window.addEventListener('keydown', (e) => {
+            const modal = document.getElementById('kioskPinModal');
+            if (!modal || modal.classList.contains('hidden')) return;
+
+            if (e.key >= '0' && e.key <= '9') {
+                e.preventDefault();
+                appendKioskPinDigit(e.key);
+            } else if (e.key === 'Backspace') {
+                e.preventDefault();
+                backspaceKioskPin();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                closeKioskPinModal();
+            }
+        });
+
+        function updateKioskLockUI() {
+            const btn = document.getElementById('btnKioskLock');
+            const icon = document.getElementById('kioskLockIcon');
+            const headerBadge = document.getElementById('kioskHeaderBadge');
+            if (isKioskLocked) {
+                btn.className = "p-2.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/40 transition-colors";
+                icon.setAttribute('data-lucide', 'lock');
+                if (headerBadge) {
+                    headerBadge.classList.remove('hidden');
+                    headerBadge.classList.add('inline-flex');
+                }
+            } else {
+                btn.className = "p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors";
+                icon.setAttribute('data-lucide', 'unlock');
+                if (headerBadge) {
+                    headerBadge.classList.add('hidden');
+                    headerBadge.classList.remove('inline-flex');
+                }
+            }
+            lucide.createIcons();
+        }
+
+        window.switchTab = function(tabName) {
+            if (isKioskLocked && tabName !== 'kiosco') {
+                openKioskPinModal(() => switchTab(tabName), "Ingresa el PIN para acceder a la administración");
+                return;
+            }
+            document.querySelectorAll('.tab-view').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`view-${tabName}`).classList.remove('hidden');
+
+            // Actualizar estilos botones desktop
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.className = "nav-btn px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-700/50 transition-all flex items-center gap-2";
+            });
+            const activeNav = document.getElementById(`nav-${tabName}`);
+            if (activeNav) {
+                activeNav.className = "nav-btn active px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 bg-indigo-600 text-white shadow";
+            }
+
+            // Actualizar estilos botones móvil
+            document.querySelectorAll('.mob-btn').forEach(btn => {
+                btn.className = "mob-btn flex-1 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 text-slate-400";
+            });
+            const activeMob = document.getElementById(`mob-${tabName}`);
+            if (activeMob) {
+                activeMob.className = "mob-btn flex-1 py-2 px-1 rounded-lg text-xs font-medium flex flex-col items-center gap-1 text-indigo-400 bg-slate-800";
+            }
+        };
+
+        window.openConfigModal = function() {
+            if (isKioskLocked) {
+                openKioskPinModal(() => window.openConfigModal(), "Desbloquea el Modo Kiosco para configurar Firebase");
+                return;
+            }
+            document.getElementById('configModal').classList.remove('hidden');
+            document.getElementById('configModal').classList.add('flex');
+        };
+
+        window.closeConfigModal = function() {
+            document.getElementById('configModal').classList.add('hidden');
+            document.getElementById('configModal').classList.remove('flex');
+        };
+
+        window.saveFirebaseConfig = function() {
+            const raw = document.getElementById('firebaseConfigInput').value.trim();
+            try {
+                // Limpiar por si el usuario pegó "const firebaseConfig = { ... };"
+                const jsonStart = raw.indexOf('{');
+                const jsonEnd = raw.lastIndexOf('}');
+                if (jsonStart === -1 || jsonEnd === -1) throw new Error("Formato inválido");
+                
+                const cleanJsonStr = raw.substring(jsonStart, jsonEnd + 1);
+                // Permitir claves sin comillas evaluando de forma segura
+                const parsed = (new Function("return " + cleanJsonStr))();
+                
+                if (!parsed.apiKey || !parsed.projectId) {
+                    throw new Error("Faltan campos apiKey o projectId");
+                }
+
+                localStorage.setItem('nfc_checador_fb_config', JSON.stringify(parsed, null, 2));
+                closeConfigModal();
+                initFirebaseConnection(parsed);
+            } catch (err) {
+                showToast("JSON de configuración inválido. Verifica el formato.", "error");
+            }
+        };
+
+        window.clearFirebaseConfig = function() {
+            localStorage.removeItem('nfc_checador_fb_config');
+            document.getElementById('firebaseConfigInput').value = '';
+            firebaseInitialized = false;
+            firebaseApp = null;
+            auth = null;
+            db = null;
+            closeConfigModal();
+            updateAuthFirebaseNotice(false);
+            updateServiceStatusBadges(false, false);
+            enterLocalDemoMode();
+            showToast("Desconectado de la nube. Volviendo a modo local.", "info");
+        };
+
+        // ==========================================
+        // UTILIDADES DE RELOJ, FECHA, AUDIO Y TOAST
+        // ==========================================
+        function getTodayDateString() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        function getCurrentTimeString() {
+            const now = new Date();
+            return now.toTimeString().split(' ')[0];
+        }
+
+        function startLiveClock() {
+            const updateClock = () => {
+                const now = new Date();
+                const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+                const dateStr = now.toLocaleDateString('es-MX', options);
+                document.getElementById('liveDate').textContent = dateStr.charAt(0).toUpperCase() + dateStr.slice(1);
+
+                let hours = now.getHours();
+                const ampm = hours >= 12 ? 'PM' : 'AM';
+                hours = hours % 12 || 12;
+                const mins = String(now.getMinutes()).padStart(2, '0');
+                const secs = String(now.getSeconds()).padStart(2, '0');
+
+                document.getElementById('liveTime').textContent = `${String(hours).padStart(2, '0')}:${mins}:${secs}`;
+                document.getElementById('liveAmPm').textContent = ampm;
+            };
+            updateClock();
+            setInterval(updateClock, 1000);
+        }
+
+        function playTone(type) {
+            try {
+                if (typeof Tone === 'undefined') return;
+                if (Tone.context.state !== 'running') Tone.start();
+                const synth = new Tone.Synth().toDestination();
+                if (type === 'entry' || type === 'success') {
+                    synth.triggerAttackRelease("C5", "16n");
+                    setTimeout(() => synth.triggerAttackRelease("G5", "8n"), 100);
+                } else if (type === 'exit') {
+                    synth.triggerAttackRelease("G5", "16n");
+                    setTimeout(() => synth.triggerAttackRelease("C5", "8n"), 100);
+                } else if (type === 'activate') {
+                    synth.triggerAttackRelease("E5", "32n");
+                } else if (type === 'error') {
+                    synth.triggerAttackRelease("A2", "8n");
+                }
+            } catch (e) { /* Ignorar si el navegador bloquea audio sin interacción */ }
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-900 text-emerald-50 border-emerald-700',
+                error: 'bg-rose-900 text-rose-50 border-rose-700',
+                warning: 'bg-amber-900 text-amber-50 border-amber-700',
+                info: 'bg-slate-900 text-slate-50 border-slate-700'
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-xl text-xs font-medium flex items-center justify-between gap-3 transition-all transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+    </script>
+</body>
+</html>
